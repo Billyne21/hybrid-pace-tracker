@@ -48,26 +48,35 @@ class TrainingLog:
         self.sessions: list[RunSession] = []
 
     def load_and_clean(self) -> None:
-        """Read both CSVs with Polars and join them by date."""
+        """Clean raw CSVs in Polars, join by date, and build RunSession objects."""
         if not self.runs_path.exists() or not self.gym_path.exists():
             raise FileNotFoundError("Missing data/strava_runs.csv or data/gym_log.csv.")
 
         raw_runs = pl.read_csv(self.runs_path)
         raw_gym = pl.read_csv(self.gym_path)
 
-        # Initial join before cleaning split casing/whitespace or filtering Walk rows
-        clean_runs = raw_runs.with_columns(
-            pl.col("training_load").fill_null(0).cast(pl.Int64),
-            pl.col("location").fill_null("Indoor / Treadmill"),
+        clean_runs = (
+            raw_runs.filter(pl.col("sport_type") == "Run")
+            .with_columns(
+                pl.col("date").str.strip_chars(),
+                pl.col("training_load").fill_null(0).cast(pl.Int64),
+                pl.col("location").fill_null("Indoor / Treadmill"),
+            )
         )
 
-        clean_gym = raw_gym.with_columns(
-            pl.col("total_sets").fill_null(0).cast(pl.Int64),
-        ).select(["date", "split", "total_sets"])
+        clean_gym = (
+            raw_gym.with_columns(
+                pl.col("date").str.strip_chars(),
+                pl.col("split").str.strip_chars().str.to_titlecase(),
+                pl.col("total_sets").fill_null(0).cast(pl.Int64),
+            )
+            .select(["date", "split", "total_sets"])
+        )
 
         joined = clean_runs.join(clean_gym, on="date", how="left").with_columns(
             pl.col("split").fill_null("Rest"),
             pl.col("total_sets").fill_null(0),
+            (pl.col("split").is_not_null() & (pl.col("split") != "Rest")).alias("is_lift_day"),
         )
 
         self.df = joined
@@ -87,3 +96,16 @@ class TrainingLog:
             )
             for row in joined.iter_rows(named=True)
         ]
+
+    def compare_lift_vs_run_only(self) -> pl.DataFrame:
+        """Group runs by whether a Push/Pull/Legs session occurred the same day."""
+        return (
+            self.df.group_by("split")
+            .agg(
+                pl.len().alias("run_count"),
+                pl.col("distance_mi").mean().round(2).alias("avg_miles"),
+                pl.col("avg_pace_sec").mean().round(1).alias("avg_pace_sec"),
+                pl.col("total_sets").mean().round(1).alias("avg_gym_sets"),
+            )
+            .sort("avg_pace_sec")
+        )
