@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 import polars as pl
 
@@ -45,6 +46,8 @@ class RunSession:
 
 class TrainingLog:
     """Loads, cleans, and analyzes Strava runs alongside Push/Pull/Legs gym days."""
+
+    VALID_SPLITS = ("Push", "Pull", "Legs")
 
     def __init__(self, runs_path: str = "data/strava_runs.csv", gym_path: str = "data/gym_log.csv"):
         self.runs_path = Path(runs_path)
@@ -139,3 +142,31 @@ class TrainingLog:
     def top_runs(self, n: int = 5) -> list[RunSession]:
         """Return the fastest n runs sorted by lowest average pace."""
         return sorted(self.sessions, key=lambda s: s.avg_pace_sec)[:n]
+
+    def append_gym_session(
+        self,
+        date_str: str,
+        split: str,
+        total_sets: int,
+        intensity: str = "Heavy",
+        notes: str = "Logged via CLI",
+    ) -> None:
+        """Validate a new lifting session, append to gym_log.csv, and reload."""
+        clean_date = date_str.strip()
+        try:
+            datetime.strptime(clean_date, "%Y-%m-%d")
+        except ValueError as exc:
+            raise ValueError("Date must be in YYYY-MM-DD format (e.g. 2026-12-13).") from exc
+
+        clean_split = split.strip().title()
+        if clean_split not in self.VALID_SPLITS:
+            raise ValueError(f"Split must be one of {', '.join(self.VALID_SPLITS)}.")
+
+        if total_sets <= 0 or total_sets > 60:
+            raise ValueError("Total sets must be between 1 and 60.")
+
+        clean_notes = notes.strip().replace(",", ";") or "Logged via CLI"
+        with self.gym_path.open("a", encoding="utf-8", newline="\n") as f:
+            f.write(f"\n{clean_date},{clean_split},{total_sets},{intensity},{clean_notes}")
+
+        self.load_and_clean()
