@@ -3,6 +3,16 @@ from pathlib import Path
 import polars as pl
 
 
+def format_seconds_pace(pace_sec: float) -> str:
+    """Format a pace in seconds per mile into MM:SS /mi."""
+    minutes = int(pace_sec // 60)
+    seconds = int(round(pace_sec % 60))
+    if seconds == 60:
+        minutes += 1
+        seconds = 0
+    return f"{minutes}:{seconds:02d} /mi"
+
+
 @dataclass
 class RunSession:
     """Represents a single Strava run paired with any same-day gym lifting session."""
@@ -20,12 +30,7 @@ class RunSession:
 
     def formatted_pace(self) -> str:
         """Convert raw pace in seconds per mile into MM:SS /mi."""
-        minutes = int(self.avg_pace_sec // 60)
-        seconds = int(round(self.avg_pace_sec % 60))
-        if seconds == 60:
-            minutes += 1
-            seconds = 0
-        return f"{minutes}:{seconds:02d} /mi"
+        return format_seconds_pace(self.avg_pace_sec)
 
     def is_double_day(self) -> bool:
         """Return True if a Push/Pull/Legs workout happened on the same date."""
@@ -109,3 +114,28 @@ class TrainingLog:
             )
             .sort("avg_pace_sec")
         )
+
+    def summary_stats(self) -> dict[str, float | int | str]:
+        """Compute high-level totals and pace penalty across all loaded runs."""
+        total_runs = self.df.height
+        total_miles = round(float(self.df["distance_mi"].sum()), 2)
+        double_days = self.df.filter(pl.col("is_lift_day"))
+        run_only_days = self.df.filter(~pl.col("is_lift_day"))
+
+        rest_pace = float(run_only_days["avg_pace_sec"].mean())
+        lift_pace = float(double_days["avg_pace_sec"].mean())
+        pace_diff_sec = round(lift_pace - rest_pace, 1)
+
+        return {
+            "total_runs": total_runs,
+            "total_miles": total_miles,
+            "double_day_count": double_days.height,
+            "run_only_count": run_only_days.height,
+            "run_only_avg_pace": format_seconds_pace(rest_pace),
+            "lift_day_avg_pace": format_seconds_pace(lift_pace),
+            "pace_penalty_sec": pace_diff_sec,
+        }
+
+    def top_runs(self, n: int = 5) -> list[RunSession]:
+        """Return the fastest n runs sorted by lowest average pace."""
+        return sorted(self.sessions, key=lambda s: s.avg_pace_sec)[:n]
