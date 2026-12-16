@@ -1,17 +1,10 @@
 [project]
 name = "hybrid-pace-tracker"
 version = "0.1.0"
-description = "Add your description here"
+description = "CLI fitness analytics tool comparing Strava running pace on rest days vs Push/Pull/Legs gym days"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.11"
 dependencies = [
-    "polars>=2.2.0",
-    "rich>=15.0.0",
+    "polars>=1.0.0",
+    "rich>=13.0.0",
 ]
-
-[project.scripts]
-hybrid-pace-tracker = "hybrid_pace_tracker:main"
-
-[build-system]
-requires = ["uv_build>=0.12.21,<0.13.0"]
-build-backend = "uv_build"
